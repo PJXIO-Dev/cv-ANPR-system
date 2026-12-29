@@ -1,0 +1,49 @@
+[build-system]
+requires = ["setuptools>=67", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "yolo-ocr-pipeline"
+version = "0.1.0"
+description = "Modular YOLO + OCR pipeline"
+authors = [{name = "Mohannad Sabbahi"}]
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+  "numpy",
+  "onnxruntime",
+  "opencv-python",
+  "pillow",
+  "PyYAML",
+  "ultralytics>=8.2.0",
+]
+
+[project.optional-dependencies]
+ocr = [
+  "pytesseract",
+  "transformers",
+  "sentencepiece",
+]
+gpt = [
+  "openai",
+]
+dev = [
+  "pytest",
+]
+onnx = [
+  "onnx",
+  "onnxruntime-gpu; platform_system == 'Linux'",
+  "onnxruntime; platform_system != 'Linux'",
+]
+
+[project.urls]
+Homepage = "https://github.com/PJXIO-Dev/cv-ANPR-system"
+
+[project.scripts]
+yolo-ocr = "yolo_ocr.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["yolo_ocr*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]

@@ -1,0 +1,6 @@
+numpy
+onnxruntime
+opencv-python
+pillow
+PyYAML
+ultralytics>=8.2.0
