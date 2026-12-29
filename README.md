@@ -129,4 +129,4 @@ yolo_ocr/    detectors, ocr, pipeline (checks and tracker), utils, cli.py, api.p
 
 ## Credits
 
-Plate finding uses [Ultralytics YOLO](https://github.com/ultralytics/ultralytics) (AGPL-3.0). Reading uses the model of [fast-plate-ocr](https://github.com/ankandrew/fast-plate-ocr) (MIT), [TrOCR](https://huggingface.co/microsoft/trocr-base-printed) or [Tesseract](https://github.com/tesseract-ocr/tesseract). This project is licensed under the MIT License.
+Plate finding uses [Ultralytics YOLO](https://github.com/ultralytics/ultralytics) (AGPL-3.0). Reading uses the model of [fast-plate-ocr](https://github.com/ankandrew/fast-plate-ocr) (MIT), [TrOCR](https://huggingface.co/microsoft/trocr-base-printed) or [Tesseract](https://github.com/tesseract-ocr/tesseract). The code of this project has the [MIT License](LICENSE).
