@@ -80,7 +80,7 @@ class GptOCR(OCR):
                                 },
                                 {
                                     "type": "input_image",
-                                    "image_base64": payload,
+                                    "image_url": f"data:image/png;base64,{payload}",
                                 },
                             ],
                         }

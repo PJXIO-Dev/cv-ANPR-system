@@ -15,6 +15,7 @@ from yolo_ocr.detectors.yolo_onnx import YoloOnnxDetector
 from yolo_ocr.detectors.yolo_tensorrt import YoloTensorRTDetector
 from yolo_ocr.ocr.base import OCR
 from yolo_ocr.ocr.paddle_ocr import PaddleOCRBackend
+from yolo_ocr.ocr.plate_onnx import PlateOnnxOCR
 from yolo_ocr.ocr.tesseract_ocr import TesseractOCR
 from yolo_ocr.ocr.trocr_hf import TrOcrHF
 from yolo_ocr.pipeline.pipeline import PipelineResult, YoloOcrPipeline
@@ -101,7 +102,9 @@ def _build_ocr(config: PipelineConfig) -> OCR:
     if gpt_backend is not None:
         return gpt_backend
 
-    LOGGER.info("Falling back to configured OCR backend '%s'", backend)
+    if backend == "plate":
+        LOGGER.info("Using the number plate OCR backend")
+        return PlateOnnxOCR(config.ocr)
     if backend == "tesseract":
         LOGGER.info("Using Tesseract OCR backend")
         return TesseractOCR(config.ocr)
@@ -135,6 +138,7 @@ def run_on_image(image: np.ndarray, config: PipelineConfig | None = None) -> Pip
     """Run the pipeline on a single image array."""
 
     cfg = _prepare_config(config or load_config())
+    cfg.tracker.min_reads = 1  # there is only one frame
     pipeline = YoloOcrPipeline(detector=_build_detector(cfg), ocr=_build_ocr(cfg), config=cfg)
     pipeline.load()
     return pipeline.process_image(image)

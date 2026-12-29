@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 import yaml
 
@@ -23,16 +23,19 @@ class DetectorConfig:
     roi_from_center: bool = True
     roi_start_fraction: float = 0.5
     resize_target_width: Optional[int] = 1280
+    image_size: Optional[int] = None  # size the model sees; None keeps the model's default
+    classes: Optional[List[str]] = None  # keep only these class names; None keeps every class
 
 
 @dataclass
 class OCRConfig:
     """Configuration options for OCR backends."""
 
-    backend: str = "tesseract"
-    prefer_gpt: bool = True
+    backend: str = "plate"  # plate, trocr or tesseract
+    model_path: str = "models/global_mobile_vit_v2_ocr.onnx"  # used by the plate backend
+    prefer_gpt: bool = False  # True sends plate pictures to an online model
     language: str = "eng"
-    padding: int = 8
+    padding: int = 0
     resize_width: int = 256
     resize_height: int = 128
     batch_size: int = 8
@@ -47,6 +50,7 @@ class PostprocessConfig:
     min_confidence: float = 0.25
     keep_top_k: Optional[int] = None
     plate_regex: Optional[str] = None
+    plate_format: Optional[str] = None  # e.g. "AA99 AAA": A is a letter, 9 is a digit
     replace_invalid_with_empty: bool = True
 
 
@@ -57,6 +61,9 @@ class TrackerConfig:
     match_iou_threshold: float = 0.3
     max_lost_frames: int = 15
     min_init_confidence: float = 0.1
+    max_center_distance: float = 1.0  # fallback match, in plate widths, when boxes do not overlap
+    max_size_change: float = 1.6  # a plate that is this many times larger or smaller is a different one
+    min_reads: int = 3  # report a text only after this many frames have read it
 
 
 @dataclass

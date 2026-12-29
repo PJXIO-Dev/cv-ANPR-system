@@ -1,241 +1,132 @@
-# YOLO + OCR License Plate Pipeline
+# Number plate reader (YOLO + OCR)
 
-A modular, production-ready pipeline that detects vehicles/license plates with YOLO and reads them using OCR backends. The project refactors the original monolithic prototype into reusable modules, adds optional acceleration paths (FP16, batching, ONNX/TensorRT hooks), and provides tooling for benchmarking and deployment.
+Finds number plates in pictures and videos, follows each one from frame to frame, and reads its text. Everything runs on your own computer by default.
 
-## Features
+## How it works
 
-- Ultralytics YOLO detector with ROI cropping, batching, and FP16 inference
-- Plug-and-play OCR backends (Tesseract by default, TrOCR/Paddle/OpenAI hooks ready)
-- Unified post-processing with regex validation, deduplication, and per-vehicle tracking
-- Optional visualization utilities for debugging and demos
-- Benchmark/export scripts for measuring throughput and converting to ONNX
+1. **Find:** a YOLO model finds the plates in each frame.
+2. **Read:** a small model made for number plates reads each one. TrOCR and Tesseract are also included.
+3. **Check:** an optional plate format drops impossible reads and corrects look-alikes, such as `O` and `0`.
+4. **Follow and vote:** a tracker follows each plate. Every frame votes on the text, and clear reads count more than blurred ones. A text is shown only after three frames have read it, so one blurred frame cannot produce a wrong plate.
 
-## Installation
+## Checked result
 
-1. Install Python 3.10 or later.
-2. Clone the repository and install dependencies:
+Tested on a [street clip](https://commons.wikimedia.org/wiki/File:Road_traffic_%E2%80%93_cobblestone_road.webm) of 1 minute 46 seconds (Barbara Rezar Grilc, CC BY 3.0), using every second frame:
 
-   ```bash
-   pip install -r requirements.txt
-   # or
-   pip install -e .
-   ```
+- The plates of four cars were read correctly, compared with a reading by eye.
+- Cars with badly blurred plates got no text.
+- After a car drove in front of it, the small plate of a parked car showed one wrong letter for about 7 seconds. Then the votes corrected it.
 
-3. Download a YOLO checkpoint (e.g. `yolov8n.pt`) into `models/` (create the folder if it does not exist). The default config expects `models/yolov8n.pt`, so adjust `detector.model_path` if you choose a different location or filename.
-4. (Optional) Install OCR extras:
-   - `pytesseract` requires a local Tesseract binary (see <https://tesseract-ocr.github.io/tessdoc/Installation.html>)
-   - `pip install paddleocr` for PaddleOCR
-   - `pip install transformers accelerate sentencepiece` for TrOCR
-   - `pip install openai` for the GPT OCR preview
+This is one daytime clip that was also used to choose the settings. It is not an accuracy benchmark.
 
-### Setting the `OPENAI_API_KEY`
+## Setup
 
-The GPT OCR backend authenticates with OpenAI using the `OPENAI_API_KEY` environment variable. Set it before running the
-pipeline (replace the value with your real key):
+Requires Python 3.10 or later.
 
 ```bash
-export OPENAI_API_KEY="sk-..."      # macOS/Linux
-set OPENAI_API_KEY=sk-...           # Windows Command Prompt
-$Env:OPENAI_API_KEY="sk-..."        # Windows PowerShell
+pip install -r requirements.txt
 ```
 
-The CLI and Python API will automatically detect the variable at runtime; no additional YAML changes are required. If the key
-is absent or invalid, the logs will report that GPT OCR was skipped and the configured fallback backend is in use.
-
-## Project Structure
-
-```
-.
-├─ pyproject.toml / requirements.txt
-├─ configs/default.yaml
-├─ scripts/
-│  ├─ benchmark.py
-│  └─ export_onnx.py
-└─ yolo_ocr/
-   ├─ api.py
-   ├─ config.py
-   ├─ utils/
-   ├─ detectors/
-   ├─ ocr/
-   └─ pipeline/
-```
-
-Each module focuses on a single responsibility and can be swapped or extended independently.
-
-### Default data directories
-
-- `models/` – store YOLO checkpoints or exported ONNX/TensorRT engines here; update `configs/default.yaml` if you relocate them.
-- `input/` – drop ad-hoc test images or videos here before invoking the CLI (e.g., `python3 -m yolo_ocr.cli image input/car.jpg`).
-- `output/` – the CLI examples below save annotated artifacts to this folder so results stay organized and tracked by git.
-
-## Main Pipeline Usage (`yolo_ocr`)
-
-The refactored package exposes a first-class CLI and Python API so you can run the modular pipeline directly—no legacy scripts required.
-
-### CLI quick start (installed as a package)
+Download the reading model (5 MB, from the [fast-plate-ocr](https://github.com/ankandrew/fast-plate-ocr) project, MIT License):
 
 ```bash
-yolo-ocr --config configs/default.yaml image samples/car.jpg --output artifacts/car_annotated.jpg
+curl -L -o models/global_mobile_vit_v2_ocr.onnx https://github.com/ankandrew/cnn-ocr-lp/releases/download/arg-plates/global_mobile_vit_v2_ocr.onnx
 ```
 
-### Running the CLI module directly
+The model that finds plates, `yolov8l-oiv7.pt`, is downloaded to `models/` on the first run. The usual COCO models, such as `yolov8n.pt`, cannot find plates. To use your own plate model, change `model_path` and `classes` in `configs/default.yaml`.
+
+### Other readers
+
+Change `ocr.backend` in `configs/default.yaml`. Both are made for printed text, and read plates less well:
+
+- `trocr`: `pip install transformers sentencepiece`
+- `tesseract`: `pip install pytesseract`, and install the [Tesseract program](https://tesseract-ocr.github.io/tessdoc/Installation.html)
+
+## Run
+
+A picture:
 
 ```bash
-python3 -m yolo_ocr.cli --config configs/default.yaml image samples/car.jpg --output output/car_annotated.jpg
+python -m yolo_ocr.cli --config configs/default.yaml image input/car.jpg --output output/car.jpg
 ```
 
-### Image mode
+A video, or a camera by number (for example `video 0`):
 
 ```bash
-python3 -m yolo_ocr.cli --config configs/default.yaml image input/frame.jpg --output output/frame_annotated.jpg
+python -m yolo_ocr.cli --config configs/default.yaml video input/traffic.mp4 --output output/traffic.mp4
 ```
 
-- Prints plate predictions (text + confidence) to stdout.
-- Writes an annotated copy when `--output` is provided.
-- Terminal logs report whether the detector is running on GPU or CPU and which OCR backend is active (including GPT fallback
-  status).
+`--stride 2` processes every second frame. The saved video still plays at normal speed.
 
-### Video/camera mode
-
-```bash
-python3 -m yolo_ocr.cli --config configs/default.yaml video input/traffic.mp4 --output output/traffic.mp4 --stride 2
-```
-
-- Accepts file paths or camera indices (e.g. `video 0`).
-- Prints per-frame predictions.
-- Saves an annotated video if `--output` is specified (defaults to `mp4v`, override FPS with `--fps`).
-- Skips frames using `--stride` for faster throughput without altering detection/recognition settings.
-
-Use this entry point for production integrations, CLI demos, or rapid experiments. The CLI internally instantiates the same `create_pipeline` factory used in the Python API so all configuration and optimization features remain available.
-
-### Python API example
-
-```python
-import cv2
-from yolo_ocr.api import create_pipeline
-
-pipeline = create_pipeline("configs/default.yaml")
-frame = cv2.imread("samples/car.jpg")
-result = pipeline.process_image(frame)
-
-for plate in result.predictions:
-    print(plate.text, plate.confidence)
-
-if result.annotated is not None:
-    cv2.imwrite("annotated.jpg", result.annotated)
-```
-
-For video streams:
+From Python:
 
 ```python
 from yolo_ocr.api import run_on_video
 
-for output in run_on_video("video.mp4", "configs/default.yaml", stride=2):
-    ...  # consume PipelineResult objects
+for result in run_on_video("traffic.mp4", "configs/default.yaml"):
+    for plate in result.predictions:
+        print(plate.track_id, plate.text, plate.text_confidence)
 ```
 
-### Per-vehicle tracking and history
+`confidence` is how sure the plate finder is. `text_confidence` is the share of the votes that the text received.
 
-Each processed frame runs through a lightweight IoU tracker so that every vehicle keeps its own highest-confidence plate text:
+## Plate format
 
-- **Detect everything:** detections from YOLO are kept per vehicle—no frame-wide suppression of confident boxes.
-- **Keep the best read:** every track stores the highest-confidence OCR text it has ever seen. Later, lower-confidence reads will not overwrite earlier, cleaner values.
-- **Follow the vehicle:** tracks persist while a vehicle remains in view (configurable) so the same ID follows it across frames.
-- **Avoid duplicates:** the tracker requires spatial overlap before matching, preventing different vehicles from clobbering each other's plate strings even when OCR outputs identical text.
+Set `postprocess.plate_format` when you know the format of the plates:
 
-Tune the tracker thresholds in `configs/default.yaml` if your scene demands longer persistence or stricter association (see the configuration table below).
-
-## Support Utilities (`scripts/`)
-
-Two optional helper scripts live in the `scripts/` directory to support deployment and optimization workflows. They are not required for day-to-day inference but make it easier to profile and accelerate the detector when needed.
-
-### `scripts/benchmark.py`
-
-Profile end-to-end latency or frames-per-second for a particular video source and configuration. It loads the pipeline described in your YAML config, runs it over the specified number of frames, and prints moving-average timing statistics so you can compare baseline versus accelerated settings.
-
-```bash
-python scripts/benchmark.py <video_or_camera> --config configs/default.yaml --frames 500 --stride 2
-```
-
-- `<video_or_camera>` accepts a path to a file (e.g., `data/traffic.mp4`) or a camera index like `0` for a webcam.
-- `--frames` controls how many frames to profile (default `200`).
-- `--stride` lets you skip frames (e.g., `--stride 2` processes every other frame).
-- Adjust the YAML file to toggle batching, FP16, or alternate backends and rerun the benchmark to observe the impact.
-
-### `scripts/export_onnx.py`
-
-Run this script when you want to deploy the YOLO detector with ONNX Runtime or TensorRT. It wraps Ultralytics' built-in export and exposes the most common knobs via CLI flags.
-
-```bash
-python scripts/export_onnx.py yolov8n.pt --img-size 640 640 --out models/yolov8n.onnx --opset 12 --dynamic
-```
-
-- `--img-size` sets the input resolution (width height) you plan to serve.
-- `--out` specifies where the exported ONNX file will be written.
-- `--opset` controls the ONNX opset version (use a value supported by your runtime).
-- Pass `--dynamic` when you need dynamic batch dimensions for batched inference.
-
-After exporting, point `detector.backend` to `yolo_onnx` and set `detector.model_path` to the generated `.onnx` file in your YAML configuration.
-
-## Configuration Reference (`configs/default.yaml`)
-
-| Key | Description |
+| Character | Meaning |
 | --- | --- |
-| `detector.backend` | Detection backend (`yolo_ultralytics`, `yolo_onnx`, `yolo_tensorrt`). |
-| `detector.model_path` | Path to YOLO weights (`.pt` or exported engine). Defaults to `models/yolov8n.pt`; update if you store the model elsewhere. |
-| `detector.conf_threshold` / `iou_threshold` | Confidence and NMS thresholds. |
-| `detector.device` | `auto`, `cpu`, `cuda:0`, etc. The pipeline automatically falls back to CPU when CUDA isn't available. |
-| `detector.fp16` | Enable half precision for compatible GPUs (automatically disabled on CPU fallback). |
-| `detector.batch_size` | Batch size for inference. |
-| `detector.warmup_iterations` | Number of warm-up passes to stabilize latency. |
-| `detector.roi_from_center` / `roi_start_fraction` | Process only lower portion of the frame to save compute. |
-| `detector.resize_target_width` | Downscale wide frames before detection. |
-| `ocr.backend` | OCR backend (`tesseract`, `paddleocr`, `trocr`). |
-| `ocr.prefer_gpt` | Attempt GPT OCR first; falls back and logs when unavailable. |
-| `ocr.language` | Language code for OCR model. |
-| `ocr.padding` | Extra pixels around detections before OCR. |
-| `ocr.resize_width` / `resize_height` | Target crop size passed to OCR. |
-| `postprocess.dedup_iou_threshold` | IOU threshold for deduping overlapping boxes. |
-| `postprocess.min_confidence` | Minimum detector confidence. |
-| `postprocess.keep_top_k` | Optional cap on predictions per frame. |
-| `postprocess.plate_regex` | Optional regex to validate license plates. Leave blank to accept all sanitized OCR text. |
-| `tracker.match_iou_threshold` | Minimum IoU required to associate a detection with an existing vehicle track. |
-| `tracker.max_lost_frames` | Number of consecutive frames to keep following a vehicle after it temporarily drops out. |
-| `tracker.min_init_confidence` | Minimum detector confidence needed to spawn a new track. |
-| `visualize` | Save annotated frames when true. |
+| `A` | A letter |
+| `9` | A digit |
+| `*` | Either |
+| Anything else | That exact character |
 
-Override any setting programmatically by calling `create_pipeline(..., overrides={...})`.
+For British plates, use `"AA99 AAA"`. A read such as `A812 CDE` then becomes `AB12 CDE`, because the second character must be a letter. For several formats, use `plate_regex` instead. It only accepts or rejects, and does not correct.
 
-## Optimization Tips
+## Main settings
 
-- **Batching:** Increase `detector.batch_size` when processing many frames at once.
-- **FP16:** Keep `detector.fp16: true` on GPUs supporting half precision for ~1.5× faster inference.
-- **ONNX Runtime / TensorRT:** Use `scripts/export_onnx.py` to export a model, then implement the ONNX/TensorRT stubs in `yolo_ocr/detectors/` for even lower latency.
-- **ROI Cropping:** `roi_from_center` processes the lower half of the frame first, focusing on road areas and reducing background detections.
-- **Warm-up:** Increase `warmup_iterations` for stable latency measurements on GPUs.
-- **Threaded Capture:** Integrate the `VideoReader` helper with your own threaded capture if ingest is a bottleneck.
+| Setting | Meaning |
+| --- | --- |
+| `detector.model_path`, `detector.classes` | Plate model, and the class names to keep |
+| `detector.conf_threshold` | Lowest score for a plate |
+| `detector.image_size` | Picture size the model sees. Larger finds smaller plates, but is slower |
+| `detector.roi_from_center` | Look only at the lower part of the picture. Faster, but misses higher plates |
+| `ocr.backend` | `plate`, `trocr` or `tesseract` |
+| `ocr.padding` | Extra pixels around the plate before reading. `plate` works best with 0, `trocr` with about 4 |
+| `ocr.prefer_gpt` | Send plate pictures to an online OpenAI model instead. Off by default |
+| `tracker.match_iou_threshold`, `tracker.max_center_distance` | How far a plate may move between frames |
+| `tracker.max_size_change` | Keeps a passing car from taking the ID of a parked one |
+| `tracker.min_reads` | How many frames must read a text before it is shown |
+| `tracker.max_lost_frames` | How long to remember a plate that is hidden |
 
-## Benchmarking
+## Online reading (optional, off by default)
 
-Measure throughput on a video file or RTSP stream:
+Set `ocr.prefer_gpt: true`, run `pip install openai`, and set `OPENAI_API_KEY`. Plate pictures are then sent to OpenAI. Number plates can be personal data, so check that you may do this.
+
+## Tests
 
 ```bash
-python scripts/benchmark.py data/traffic.mp4 --frames 500 --stride 2
+pip install pytest
+pytest
 ```
 
-The script reports moving-average latency and FPS so you can compare baseline vs optimized settings.
+The tests need no model and no video.
 
-## Troubleshooting
+## Not finished
 
-- **CUDA not found:** Ensure the right CUDA toolkit is installed and that `torch.cuda.is_available()` returns `True`.
-- **Tesseract missing:** Install the Tesseract binary and verify `pytesseract.pytesseract.tesseract_cmd` points to it.
-- **Empty OCR text:** Increase `ocr.padding`, switch to `trocr`, or supply a permissive `postprocess.plate_regex` only when you need additional filtering.
-- **GPT OCR skipped:** Install the `openai` package and set `OPENAI_API_KEY` if you want the GPT backend to activate; otherwise
-  the logs will note that GPT OCR was not verified and the configured fallback is in use.
-- **ONNX/TensorRT errors:** Confirm opset compatibility and implement the backend-specific post-processing logic.
+- The ONNX, TensorRT and PaddleOCR files are placeholders. `scripts/export_onnx.py` can export the model, but the pipeline cannot run the export yet.
+- Only Latin letters and digits are read. Arabic letters on Saudi plates are not supported.
+- It has not been measured on a public plate dataset, or at night.
 
-## Credits & License
+## Project layout
 
-- Detection powered by [Ultralytics YOLO](https://github.com/ultralytics/ultralytics)
-- OCR backends from [Tesseract OCR](https://github.com/tesseract-ocr/tesseract), [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR), and [Hugging Face](https://huggingface.co/)
-- Licensed under the MIT License. Refer to `LICENSE` if provided or include one that suits your deployment.
+```
+configs/     settings
+scripts/     speed test and ONNX export
+tests/       tests
+yolo_ocr/    detectors, ocr, pipeline (checks and tracker), utils, cli.py, api.py
+```
+
+## Credits
+
+Plate finding uses [Ultralytics YOLO](https://github.com/ultralytics/ultralytics) (AGPL-3.0). Reading uses the model of [fast-plate-ocr](https://github.com/ankandrew/fast-plate-ocr) (MIT), [TrOCR](https://huggingface.co/microsoft/trocr-base-printed) or [Tesseract](https://github.com/tesseract-ocr/tesseract). This project is licensed under the MIT License.

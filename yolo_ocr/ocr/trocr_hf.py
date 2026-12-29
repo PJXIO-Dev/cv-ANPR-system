@@ -38,12 +38,22 @@ class TrOcrHF(OCR):
 
         import torch
 
-        images = [self._processor(images=crop, return_tensors="pt").pixel_values for crop in crops]
-        pixel_values = torch.cat(images, dim=0).to(self._device)
-        with torch.inference_mode():
-            generated_ids = self._model.generate(pixel_values)
-        texts = self._processor.batch_decode(generated_ids, skip_special_tokens=True)
-        return [OcrResult(text=text.strip().upper(), confidence=1.0) for text in texts]
+        results: List[OcrResult] = []
+        size = max(1, self.config.batch_size)
+        for start in range(0, len(crops), size):
+            # OpenCV pictures are BGR, the model expects RGB
+            batch = [crop[:, :, ::-1].copy() for crop in crops[start : start + size]]
+            pixel_values = self._processor(images=batch, return_tensors="pt").pixel_values.to(self._device)
+            with torch.inference_mode():
+                output = self._model.generate(
+                    pixel_values, num_beams=1, do_sample=False, output_scores=True, return_dict_in_generate=True
+                )
+            log_probs = self._model.compute_transition_scores(output.sequences, output.scores, normalize_logits=True)
+            log_probs = log_probs.masked_fill(~torch.isfinite(log_probs), 0.0)
+            confidences = log_probs.sum(dim=1).exp().tolist()  # chance that the whole text is right
+            texts = self._processor.batch_decode(output.sequences, skip_special_tokens=True)
+            results += [OcrResult(text=t.strip().upper(), confidence=float(c)) for t, c in zip(texts, confidences)]
+        return results
 
 
 __all__ = ["TrOcrHF"]

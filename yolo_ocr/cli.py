@@ -20,11 +20,11 @@ def _print_predictions(results: Iterable[tuple[int | str, PipelineResult]]) -> N
             continue
         for plate in result.predictions:
             conf_pct = plate.confidence * 100.0
-            print(f"[{tag}] {plate.text} ({conf_pct:.1f}% conf)")
+            print(f"[{tag}] {plate.text or '(not read yet)'} ({conf_pct:.1f}% conf)")
 
 
 def _run_image(args: argparse.Namespace) -> None:
-    pipeline = create_pipeline(args.config)
+    pipeline = create_pipeline(args.config, overrides={"tracker": {"min_reads": 1}})
     image = load_image(args.source)
     result = pipeline.process_image(image)
     _print_predictions([(args.source, result)])
@@ -51,12 +51,12 @@ def _run_video(args: argparse.Namespace) -> None:
                 if args.output:
                     annotated = result.annotated if result.annotated is not None else frame.image
                     if writer is None:
-                        fps = reader.fps if reader.fps > 0 else args.fps
-                        if fps <= 0:
-                            fps = 30.0
+                        # with --stride, fewer frames are saved, so they must play more slowly
+                        fps = args.fps if args.fps > 0 else (reader.fps or 30.0) / max(1, args.stride)
                         height, width = annotated.shape[:2]
                         fourcc = cv2.VideoWriter_fourcc(*"mp4v")
-                        writer = cv2.VideoWriter(args.output, fourcc, fps, (width, height))
+                        args.output.parent.mkdir(parents=True, exist_ok=True)
+                        writer = cv2.VideoWriter(str(args.output), fourcc, fps, (width, height))
                     writer.write(annotated)
     finally:
         if writer is not None:

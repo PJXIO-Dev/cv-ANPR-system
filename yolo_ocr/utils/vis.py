@@ -73,6 +73,8 @@ def draw_detections(image: np.ndarray, detections: Iterable[PlatePrediction]) ->
         if not det.text:
             continue
         x1, y1, x2, y2 = map(int, det.bbox)
+        if not (0 <= (x1 + x2) // 2 < image.shape[1] and 0 <= (y1 + y2) // 2 < image.shape[0]):
+            continue  # the vehicle has left the picture
         _draw_vehicle_box_and_label(output, (x1, y1, x2, y2), det.text, det.confidence)
     return output
 

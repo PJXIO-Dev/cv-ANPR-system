@@ -19,6 +19,7 @@ class PlatePrediction:
     class_name: str
     text: str
     track_id: int | None = None
+    text_confidence: float = 1.0
 
 
 def sanitize_text(text: str) -> str:
@@ -26,6 +27,40 @@ def sanitize_text(text: str) -> str:
     text = re.sub(r"[^A-Z0-9 ]", "", text)
     text = re.sub(r"\s+", " ", text)
     return text
+
+
+# characters that readers often confuse, in both directions
+_AS_DIGIT = str.maketrans("OQDILZSGB", "000112568")
+_AS_LETTER = str.maketrans("012568", "OIZSGB")
+
+
+def fit_to_format(text: str, plate_format: str) -> str:
+    """Fit ``text`` to a format such as ``"AA99 AAA"`` or return ``""``.
+
+    ``A`` stands for a letter, ``9`` for a digit, ``*`` for either, and any other
+    character stands for itself. Look-alikes are corrected by position: an ``O``
+    where a digit belongs becomes ``0``, and a ``0`` where a letter belongs becomes ``O``.
+    """
+
+    slots = [c for c in plate_format.upper() if c != " "]
+    chars = [c for c in text.upper() if c != " "]
+    if len(chars) != len(slots):
+        return ""
+    fitted: List[str] = []
+    for char, slot in zip(chars, slots):
+        if slot == "9":
+            char = char.translate(_AS_DIGIT)
+            if not char.isdigit():
+                return ""
+        elif slot == "A":
+            char = char.translate(_AS_LETTER)
+            if not char.isalpha():
+                return ""
+        elif slot != "*" and char != slot:
+            return ""
+        fitted.append(char)
+    remaining = iter(fitted)
+    return "".join(" " if c == " " else next(remaining) for c in plate_format)
 
 
 def is_valid_plate(text: str, config: PostprocessConfig) -> bool:
@@ -70,6 +105,8 @@ def merge(detections: Sequence[Detection], ocr_results: Sequence[OcrResult], con
     predictions: List[PlatePrediction] = []
     for det, ocr in zip(detections, ocr_results):
         text = sanitize_text(ocr.text)
+        if config.plate_format:
+            text = fit_to_format(text, config.plate_format)
         if not is_valid_plate(text, config) and config.replace_invalid_with_empty:
             text = ""
         predictions.append(
@@ -78,9 +115,10 @@ def merge(detections: Sequence[Detection], ocr_results: Sequence[OcrResult], con
                 confidence=det.confidence,
                 class_name=det.class_name,
                 text=text,
+                text_confidence=ocr.confidence,
             )
         )
     return predictions
 
 
-__all__ = ["PlatePrediction", "deduplicate", "merge", "sanitize_text", "is_valid_plate"]
+__all__ = ["PlatePrediction", "deduplicate", "merge", "sanitize_text", "is_valid_plate", "fit_to_format"]
